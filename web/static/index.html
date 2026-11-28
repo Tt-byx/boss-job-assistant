@@ -197,6 +197,9 @@ tr:hover td{ background:#faf7f0; }
         </div>
         <div class="stat" id="matchStat"></div>
       </div>
+      <div class="card" style="padding:0">
+        <div id="matchTable"></div>
+      </div>
     </section>
 
     <!-- ===== 4 招呼语 ===== -->
@@ -439,6 +442,26 @@ function renderMatch(d){
     link.href = '/report?run='+encodeURIComponent(d.run);
     link.style.display = jobs.length ? 'inline-block' : 'none';
   }
+  if (!jobs.length){
+    $('#matchTable').innerHTML = '<div class="empty">还没有匹配结果，点「开始匹配」</div>';
+    return;
+  }
+  const catMap = {qualified:'符合', need_optimization:'需优化', cannot_apply:'不可投'};
+  const rows = jobs.map(j=>{
+    const cls = j.score>=85?'high':(j.score>=70?'mid':'low');
+    const cat = catMap[j.category] || j.category || '—';
+    const missing = (j.missing||[]).slice(0,3).join('、') || '—';
+    return `<tr>
+      <td style="width:42px">#${j.index}</td>
+      <td style="width:120px">${esc(j.company)}</td>
+      <td style="width:180px">${esc(j.position)}</td>
+      <td style="width:60px" class="score ${cls}">${j.score||'—'}</td>
+      <td style="width:70px">${esc(cat)}</td>
+      <td class="greet">${esc(j.reason||'—')}</td>
+      <td style="width:130px">${esc(missing)}</td>
+    </tr>`;
+  }).join('');
+  $('#matchTable').innerHTML = `<table><thead><tr><th>#</th><th>公司</th><th>岗位</th><th>分数</th><th>分类</th><th>匹配理由</th><th>缺失技能</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function renderGreet(d){
