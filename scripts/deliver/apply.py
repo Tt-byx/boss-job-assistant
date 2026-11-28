@@ -147,6 +147,48 @@ def find_image(run_dir, job, person, index):
     return path if os.path.exists(path) and os.path.getsize(path) > 0 else None
 
 
+# ── 双简历图：按岗位自动选 ──────────────────────────────────────────
+# 用户手上有两版简历图（一版后端、一版 AI/Agent），不需要为每个岗位渲染定制图。
+# 判断只看「职位 + 技能标签」，**不看 JD 全文** —— 整段 JD 里 "AI" 出现频率太高，
+# 一个 Java 岗只要写一句「了解 AI 工具」就会被误判成 AI 岗。
+_AI_HINTS = ('agent', 'rag', 'llm', '大模型', '智能体', '算法', 'ai', '人工智能',
+             '机器学习', '深度学习', 'nlp', 'prompt', '知识库', '向量')
+_BACKEND_HINTS = ('java', '后端', '服务端', 'golang', 'go开发', 'c++', 'c#',
+                  '数据库', 'dba', '运维', '架构', '微服务')
+
+
+def _hint_in(text, word):
+    """短英文词按词边界匹配，避免 'ai' 命中 'baidu' / 'detail' 这类词。"""
+    if word.isascii():
+        return re.search(r'(?<![a-z])%s(?![a-z])' % re.escape(word), text) is not None
+    return word in text
+
+
+def pick_resume_image(job, backend_image, ai_image):
+    """按岗位选简历图。返回 (路径, 判定说明)。
+
+    职位名和技能标签一起看；两边都命中或都不命中时默认后端图 —— 后端是更
+    保守的选择（AI 岗同样认可后端能力，反过来不一定）。
+    """
+    title = str(job.get('职位') or '').lower()
+    tags = str(job.get('技能标签') or '').lower()
+    hay = title + ' ' + tags
+
+    ai_hit = [k for k in _AI_HINTS if _hint_in(hay, k)]
+    be_hit = [k for k in _BACKEND_HINTS if _hint_in(hay, k)]
+
+    if ai_hit and not be_hit:
+        return ai_image, 'AI（%s）' % '/'.join(ai_hit[:2])
+    if be_hit and not ai_hit:
+        return backend_image, '后端（%s）' % '/'.join(be_hit[:2])
+    # 都命中：职位名优先，仍判不出就默认后端
+    if any(_hint_in(title, k) for k in _AI_HINTS):
+        return ai_image, 'AI（职位名优先）'
+    if any(_hint_in(title, k) for k in _BACKEND_HINTS):
+        return backend_image, '后端（职位名优先）'
+    return backend_image, '后端（默认）'
+
+
 def decision_fallback_image(run_dir, index):
     """被拒岗位的回退图（materials/decision_{index}.json 的 fallback_image）。
 
@@ -341,12 +383,15 @@ def _applied_links(run_dir):
 
 
 def build_plan(run_dir, jobs, indexes, person, want_image, shared_image,
-               greeting_override=None):
+               greeting_override=None, image_pair=None):
     """每个岗位的投递计划。返回 (plan, blockers, warnings)。
 
     greeting_override 是 (正文, 来源) 或 None：给了就在每个岗位上都用它
     （整批统一一份），否则照旧按 岗位信息+招呼语.md → materials/greeting_{i}_*.txt
     逐岗位找。与 --image 的整批逻辑对齐：批量覆盖，不逐岗位。
+
+    image_pair 是 (后端图, AI图) 或 None：给了就按岗位自动二选一（不看 render
+    产出的定制图）；不给则走原来的 整批图 → 回退图 → 渲染图 优先级。
     """
     plan, blockers, warnings = [], [], []
     for index in indexes:
@@ -369,10 +414,14 @@ def build_plan(run_dir, jobs, indexes, person, want_image, shared_image,
             continue
 
         image = None
+        image_note = ''
         if want_image:
-            # 优先级：--image 整批覆盖 > 该岗位被拒时的回退图 > 渲染出的 AI 长图
-            image = (shared_image or decision_fallback_image(run_dir, index)
-                     or find_image(run_dir, job, person, index))
+            if image_pair:
+                image, image_note = pick_resume_image(job, image_pair[0], image_pair[1])
+            else:
+                # 优先级：--image 整批覆盖 > 该岗位被拒时的回退图 > 渲染出的 AI 长图
+                image = (shared_image or decision_fallback_image(run_dir, index)
+                         or find_image(run_dir, job, person, index))
             if not image:
                 blockers.append(
                     '#%d %s 没有简历图（先跑 render_images.py，或用 --no-image / --image）'
@@ -386,7 +435,7 @@ def build_plan(run_dir, jobs, indexes, person, want_image, shared_image,
         plan.append({
             'index': index, 'job': job, 'link': link, 'dir_name': dir_name,
             'position': position, 'greeting': greeting, 'greeting_src': source,
-            'image': image,
+            'image': image, 'image_note': image_note,
         })
     return plan, blockers, warnings
 
@@ -399,7 +448,8 @@ def print_plan(plan, dry_run):
         print('     link     %s' % item['link'])
         print('     前15字   「%s」' % preview15(item['greeting']))
         print('     招呼语   %d 字（来源：%s）' % (len(item['greeting']), item['greeting_src']))
-        print('     附件     %s' % (item['image'] or '（不发）'))
+        note = ('  ← %s' % item['image_note']) if item.get('image_note') else ''
+        print('     附件     %s%s' % (item['image'] or '（不发）', note))
 
 
 def summarize(results):
@@ -448,6 +498,8 @@ def main():
     ap.add_argument('--name', help='<姓名>-<应聘岗位> 里的姓名，覆盖 profile.json')
     ap.add_argument('--no-image', action='store_true', help='不发简历附件')
     ap.add_argument('--image', help='整批共用这一张图（用户自己上传的那张）')
+    ap.add_argument('--image-backend', help='后端岗位用的简历图（与 --image-ai 配对使用）')
+    ap.add_argument('--image-ai', help='AI/Agent 岗位用的简历图（与 --image-backend 配对使用）')
     ap.add_argument('--greeting', help='整批统一用这条招呼语（覆盖各岗位已有的）')
     ap.add_argument('--greeting-file',
                     help='整批统一用这个文件里的招呼语（覆盖已有）')
@@ -482,7 +534,23 @@ def main():
 
     want_image = not args.no_image
     shared_image = None
-    if args.image:
+    image_pair = None
+
+    if args.image and (args.image_backend or args.image_ai):
+        print('❌ --image 与 --image-backend/--image-ai 只能选一组')
+        return 1
+    if bool(args.image_backend) != bool(args.image_ai):
+        print('❌ --image-backend 与 --image-ai 要同时给（两张图按岗位自动选）')
+        return 1
+    if args.image_backend and args.image_ai:
+        be_img = os.path.abspath(args.image_backend)
+        ai_img = os.path.abspath(args.image_ai)
+        for path, flag in ((be_img, '--image-backend'), (ai_img, '--image-ai')):
+            if not os.path.exists(path):
+                print('❌ %s 指定的文件不存在: %s' % (flag, path))
+                return 1
+        image_pair = (be_img, ai_img)
+    elif args.image:
         shared_image = os.path.abspath(args.image)
         if not os.path.exists(shared_image):
             print('❌ --image 指定的文件不存在: %s' % shared_image)
@@ -511,9 +579,9 @@ def main():
             return 1
         greeting_override = (text, '整批统一 --greeting-file')
 
-    # 姓名只在需要按岗位找图时才是必需的
+    # 姓名只在需要按岗位找图时才是必需的；双图模式用不到「姓名-岗位.png」
     person = ''
-    if want_image and not shared_image:
+    if want_image and not shared_image and not image_pair:
         try:
             person = resolve_name(profile_data, args.name)
         except ValueError as exc:
@@ -575,7 +643,8 @@ def main():
         print_company_menu(jobs, groups)
 
     plan, blockers, warnings = build_plan(
-        run_dir, jobs, indexes, person, want_image, shared_image, greeting_override)
+        run_dir, jobs, indexes, person, want_image, shared_image, greeting_override,
+        image_pair=image_pair)
 
     for note in warnings:
         print('  ⚠ %s' % note)
@@ -623,6 +692,10 @@ def main():
             cmd += ' --no-image'
         if args.image:
             cmd += ' --image "%s"' % args.image
+        if args.image_backend:
+            cmd += ' --image-backend "%s"' % args.image_backend
+        if args.image_ai:
+            cmd += ' --image-ai "%s"' % args.image_ai
         if args.greeting:
             cmd += ' --greeting "%s"' % args.greeting
         if args.greeting_file:

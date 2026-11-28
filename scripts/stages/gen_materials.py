@@ -44,6 +44,7 @@ from resume_matcher.prompts import (
 )
 from resume_matcher.config import ResumeProfile
 from resume_matcher import qualified_jobs_path, profile_path, resume_text_path
+from resume_matcher.paths import state_dir
 from llm import (
     ConfigError, LLMError, chat, chat_json, map_concurrent, resolve,
     strip_fence, format_usage, reconfigure_stdout,
@@ -158,6 +159,35 @@ def build_resume_summary(profile, limit=700):
 
     summary = '\n'.join(parts)
     return summary[:limit]
+
+
+# 招呼语可变项的默认值。前端「招呼语设置」写 state/greeting_options.json 覆盖，
+# 缺字段一律回落到这里 —— 不读配置时行为与旧版完全一致。
+_GREETING_DEFAULTS = {
+    'word_min': 300,
+    'word_max': 450,
+    'tone': '主动、热情、有诚意',
+    'extra': '',
+}
+
+
+def load_greeting_options(run_dir):
+    """读 state/greeting_options.json（前端写入），缺项与坏文件都回落默认。"""
+    options = dict(_GREETING_DEFAULTS)
+    path = os.path.join(state_dir(run_dir), 'greeting_options.json')
+    if not os.path.exists(path):
+        return options
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return options
+    if isinstance(data, dict):
+        for key in options:
+            value = data.get(key)
+            if value not in (None, ''):
+                options[key] = value
+    return options
 
 
 def format_availability(profile):
@@ -306,11 +336,16 @@ def gen_greeting(job, profile, match, cfg, run_dir, mode, resume=''):
     # 直接喂完整简历原文，不拆字段 —— 姓名、到岗信息、经验年限都由模型从原文自取。
     # availability（basic_info.availability 的结构化到岗文本）单独走 get_greeting_prompt
     # 的**动态组装**：有值才拼到岗段，空则整段不出现，不给模型脑补到岗承诺的诱因。
+    options = load_greeting_options(run_dir)
     prompt = get_greeting_prompt(
         job,
         resume=resume,
         match_reasons='；'.join(match.get('match_reasons') or []) or '',
         availability=format_availability(profile),
+        word_min=options['word_min'],
+        word_max=options['word_max'],
+        tone=options['tone'],
+        extra=options['extra'],
     )
     text = chat(prompt, stage='greeting', run_dir=run_dir, cfg=cfg).strip()
 

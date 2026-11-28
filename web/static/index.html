@@ -28,6 +28,10 @@ select, input, button, textarea{ font-family:inherit; font-size:13px; }
 select, input[type=text], input[type=number]{
   border:1.5px solid var(--ink); background:var(--white); padding:6px 9px; border-radius:2px;
 }
+textarea{
+  border:1.5px solid var(--ink); background:var(--white); padding:6px 9px; border-radius:2px;
+  font-family:inherit; font-size:13px; resize:vertical;
+}
 button{
   border:1.5px solid var(--ink); background:var(--white); color:var(--ink);
   padding:7px 15px; border-radius:2px; cursor:pointer; font-weight:600;
@@ -200,6 +204,26 @@ tr:hover td{ background:#faf7f0; }
       <h2>招呼语</h2>
       <p class="hint">按每个岗位的 JD + 简历单独生成。生成后可在这里预览。</p>
       <div class="card">
+        <h3 style="font-size:14px;margin-bottom:10px">招呼语设置</h3>
+        <div class="row">
+          <label>字数范围</label>
+          <input type="number" id="greetWordMin" value="300" min="50" style="width:80px">
+          <span>–</span>
+          <input type="number" id="greetWordMax" value="450" min="100" style="width:80px">
+          <span class="hint" style="margin:0">字</span>
+        </div>
+        <div class="row">
+          <label>语气</label>
+          <select id="greetTone">
+            <option value="主动、热情、有诚意">热情主动（默认）</option>
+            <option value="稳重、专业、克制">稳重专业</option>
+            <option value="简洁、直接、不客套">简洁直接</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>额外强调</label>
+          <textarea id="greetExtra" rows="2" style="flex:1" placeholder="例如：强调我做过 RAG 检索评测；别提算法竞赛"></textarea>
+        </div>
         <div class="row">
           <button class="primary" onclick="doMaterials()">生成 / 重新生成全部</button>
           <span class="hint" style="margin:0" id="greetHint">—</span>
@@ -215,10 +239,18 @@ tr:hover td{ background:#faf7f0; }
       <h2>投递</h2>
       <p class="hint">先演练（不发），确认无误后再真投。真投不可撤回。</p>
       <div class="card">
+        <p class="hint" style="margin-bottom:12px">上传两版简历图，投递时按岗位职位自动选：AI / Agent / 算法岗发 AI 版，后端 / Java 岗发后端版。</p>
         <div class="row">
-          <label>简历图路径</label>
-          <input type="text" id="applyImage" style="flex:1" placeholder="留空 = 不发附件">
-          <span class="hint" style="margin:0">所有岗位共用这一张图</span>
+          <label>后端简历图</label>
+          <input type="text" id="applyImageBackend" style="flex:1" placeholder="后端 / Java 岗用这张">
+          <input type="file" id="fileBackend" accept="image/png,image/jpeg" style="display:none" onchange="pickImage('fileBackend','applyImageBackend')">
+          <button onclick="document.getElementById('fileBackend').click()">选择图片</button>
+        </div>
+        <div class="row">
+          <label>AI 简历图</label>
+          <input type="text" id="applyImageAi" style="flex:1" placeholder="AI / Agent / 算法岗用这张">
+          <input type="file" id="fileAi" accept="image/png,image/jpeg" style="display:none" onchange="pickImage('fileAi','applyImageAi')">
+          <button onclick="document.getElementById('fileAi').click()">选择图片</button>
         </div>
         <div class="row">
           <button onclick="doApply(false)">演练（不发送）</button>
@@ -497,17 +529,40 @@ async function doMatch(){
 async function doMaterials(){
   if (!STATE || !STATE.run) return toast('先有运行目录');
   if (!STATE.jobs || !STATE.jobs.length) return toast('先完成③匹配，有投递池岗位');
-  await api('/api/materials', {run: STATE.run}, true);
+  const wmin = parseInt($('#greetWordMin').value||'300',10);
+  const wmax = parseInt($('#greetWordMax').value||'450',10);
+  if (wmin >= wmax) return toast('最小字数要小于最大字数');
+  await api('/api/materials', {
+    run: STATE.run,
+    word_min: wmin,
+    word_max: wmax,
+    tone: $('#greetTone').value,
+    extra: $('#greetExtra').value.trim()
+  }, true);
 }
 
 function pickedIndexes(){
   return Array.from(document.querySelectorAll('.applyPick:checked')).map(c=>parseInt(c.value,10));
 }
 
+async function pickImage(inputId, targetId){
+  const f = document.getElementById(inputId).files[0];
+  if (!f) return;
+  const fd = new FormData(); fd.append('file', f);
+  const r = await fetch('/api/upload', {method:'POST', body:fd});
+  const data = await r.json();
+  if (!r.ok) return toast(data.detail || '上传失败');
+  document.getElementById(targetId).value = data.path;
+  toast('已上传：' + f.name);
+}
+
 async function doApply(yes){
   if (!STATE || !STATE.run) return toast('先有运行目录');
   const idx = pickedIndexes();
   if (!idx.length) return toast('至少勾选一个岗位');
+  const be = $('#applyImageBackend').value.trim();
+  const ai = $('#applyImageAi').value.trim();
+  if ((be && !ai) || (!be && ai)) return toast('两张简历图要一起填（或都留空 = 不发附件）');
   if (yes){
     const n = idx.length;
     if (!confirm(`确认真投 ${n} 个岗位？\n\n消息发出后无法撤回。建议先跑一次「演练」。`)) return;
@@ -517,7 +572,8 @@ async function doApply(yes){
   await api('/api/apply', {
     run: STATE.run,
     indexes: idx,
-    image: $('#applyImage').value.trim(),
+    image_backend: be,
+    image_ai: ai,
     keep_open: $('#applyKeepOpen').checked,
     yes: !!yes
   }, true);

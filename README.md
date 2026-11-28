@@ -176,6 +176,9 @@ python scripts/pipeline.py "D:\简历\我的简历.docx" --to render
 
 # 投递（不加 --yes 只演练）
 python scripts/deliver/apply.py assets/<run> --yes --image "简历图.png" --keep-open
+
+# 双图模式：后端岗发后端图、AI 岗发 AI 图（按职位自动选）
+python scripts/deliver/apply.py assets/<run> --yes --image-backend 后端.png --image-ai AI.png --keep-open
 ```
 
 ---
@@ -240,7 +243,8 @@ python scripts/deliver/apply.py assets/<run> --yes --image "简历图.png" --kee
 
 - Web 界面已有：五步流程、实时日志、演练/真投、历史 run 切换、匹配报告跳转
 - **Web 匹配固定走关键词模式**（`quick`，纯规则 6 维打分、零 token、秒级）；深度模式（逐岗调模型）只在命令行 `--match-mode deep`
-- **Web 投递所有岗位共用一张简历图**；每岗定制图（`render` 阶段）只在命令行
+- **Web 投递支持两版简历图**（后端版 / AI 版），按岗位职位自动二选一；每岗定制图（`render` 阶段）只在命令行
+- **招呼语可变项可在 Web 端设置**：字数范围、语气、额外强调；写进 `state/greeting_options.json`
 - 尚未做：单条招呼语重生成 / 在线编辑、打包 exe、定时任务
 - 任务状态只在内存：服务重启后运行中的任务记录会丢（产物不受影响）
 - Boss 弹验证码时脚本会暂停，需手动到浏览器处理后任务才继续

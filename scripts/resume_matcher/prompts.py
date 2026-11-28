@@ -40,17 +40,16 @@ def get_match_analysis_prompt(resume_info: str, job_requirements: str) -> str:
 _AVAIL_HEADING = '## 我实际的到岗安排'
 
 
-def _strip_avail_section(template: str) -> str:
-    """模板里裁掉「我实际的到岗安排」段（含段头），availability 为空时的动态组装。
+def _strip_section(template: str, heading: str) -> str:
+    """裁掉以 heading 开头的二级标题段（含段头），到下一个 `## ` 为止。
 
-    该段以 `## 我实际的到岗安排` 开头、到下一个 `## ` 二级标题为止。裁剪用节名加
-    下一个二级标题做边界，不依赖具体占位文本，模板改措辞也不破。若模板里没有该段
-    （历史上可选段），则原样返回。
+    用节名 + 下一个二级标题做边界，不依赖具体占位文本，模板改措辞也不破。
+    模板里没有该段时原样返回。
     """
     lines = template.split('\n')
     out, in_block = [], False
     for ln in lines:
-        if ln.strip().startswith(_AVAIL_HEADING):
+        if ln.strip().startswith(heading):
             in_block = True
             continue
         if in_block:
@@ -62,11 +61,25 @@ def _strip_avail_section(template: str) -> str:
     return '\n'.join(out)
 
 
+def _strip_avail_section(template: str) -> str:
+    """模板里裁掉「我实际的到岗安排」段（含段头），availability 为空时的动态组装。
+
+    该段以 `## 我实际的到岗安排` 开头、到下一个 `## ` 二级标题为止。裁剪用节名加
+    下一个二级标题做边界，不依赖具体占位文本，模板改措辞也不破。若模板里没有该段
+    （历史上可选段），则原样返回。
+    """
+    return _strip_section(template, _AVAIL_HEADING)
+
+
 def get_greeting_prompt(
     job: Dict[str, Any],
     resume: str = '',
     match_reasons: str = '',
     availability: str = '',
+    word_min: int = 300,
+    word_max: int = 450,
+    tone: str = '主动、热情、有诚意',
+    extra: str = '',
 ) -> str:
     """获取招呼语提示词（gen_materials.py 的 greeting 阶段在用）
 
@@ -84,6 +97,20 @@ def get_greeting_prompt(
     template = load_prompt('greeting')
     if not availability.strip():
         template = _strip_avail_section(template)
+    if not extra.strip():
+        template = _strip_section(template, '## 额外的强调')
+
+    # 字数兜底：非法值、写反的区间、过小的下限都回落到默认，
+    # 不让模板渲染出「0–0 字」或「500–100 字」这种自相矛盾的提示。
+    try:
+        word_min = int(word_min)
+        word_max = int(word_max)
+        if word_min < 50 or word_max <= word_min:
+            raise ValueError
+    except (TypeError, ValueError):
+        word_min, word_max = 300, 450
+    tone = (tone or '').strip() or '主动、热情、有诚意'
+
     return template.format(
         company=job.get('公司', '') or '',
         position=job.get('职位', '') or '',
@@ -99,6 +126,10 @@ def get_greeting_prompt(
         resume=resume or '（简历原文未提供）',
         match_reasons=match_reasons or '（无）',
         availability=availability or '',
+        word_min=word_min,
+        word_max=word_max,
+        tone=tone,
+        extra=extra.strip(),
     )
 
 

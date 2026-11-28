@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import sys
@@ -66,12 +67,18 @@ class MatchReq(BaseModel):
 
 class MaterialsReq(BaseModel):
     run: str
+    word_min: int = 300
+    word_max: int = 450
+    tone: str = '主动、热情、有诚意'
+    extra: str = ''
 
 
 class ApplyReq(BaseModel):
     run: str
     indexes: List[int] = []
-    image: str = ''
+    image: str = ''                 # 单张图，所有岗位共用
+    image_backend: str = ''         # 双图模式：后端岗用的图
+    image_ai: str = ''              # 双图模式：AI/Agent 岗用的图
     keep_open: bool = True
     yes: bool = False
 
@@ -175,6 +182,17 @@ def api_match(req: MatchReq):
 @app.post('/api/materials')
 def api_materials(req: MaterialsReq):
     run_path = _run_path_or_400(req.run)
+    # 「招呼语设置」落盘，gen_materials.py 读它注入提示词的可变段
+    state_dir = os.path.join(run_path, 'state')
+    os.makedirs(state_dir, exist_ok=True)
+    options = {
+        'word_min': req.word_min,
+        'word_max': req.word_max,
+        'tone': req.tone,
+        'extra': req.extra,
+    }
+    with open(os.path.join(state_dir, 'greeting_options.json'), 'w', encoding='utf-8') as f:
+        json.dump(options, f, ensure_ascii=False, indent=2)
     cmd = [PY, os.path.join(SKILL_ROOT, 'scripts', 'pipeline.py'),
            '--run-dir', run_path, '--from', 'materials', '--force',
            '--greeting-mode', 'ai', '--resume-mode', 'skip']
@@ -190,7 +208,10 @@ def api_apply(req: ApplyReq):
         cmd.append('--yes')
     if req.indexes:
         cmd += ['--only', ','.join(str(i) for i in req.indexes)]
-    if req.image:
+    # 双图模式：后端图 + AI 图，投递时按岗位职位自动二选一
+    if req.image_backend and req.image_ai:
+        cmd += ['--image-backend', req.image_backend, '--image-ai', req.image_ai]
+    elif req.image:
         cmd += ['--image', req.image]
     else:
         cmd.append('--no-image')
