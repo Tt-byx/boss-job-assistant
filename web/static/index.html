@@ -184,14 +184,10 @@ tr:hover td{ background:#faf7f0; }
 
     <!-- ===== 3 匹配 ===== -->
     <section class="panel" id="panel-match">
-      <h2>深度匹配</h2>
-      <p class="hint">规则预筛 + 大模型逐岗分析，产出投递候选池。</p>
+      <h2>关键词匹配</h2>
+      <p class="hint">按简历技能与岗位要求做关键词打分（纯规则、不调大模型、秒级完成）。</p>
       <div class="card">
         <div class="row">
-          <label>候选数</label>
-          <input type="number" id="matchTopN" value="30" min="1" style="width:90px">
-          <label style="min-width:auto">并发</label>
-          <input type="number" id="matchWorkers" value="4" min="1" style="width:70px">
           <button class="primary" onclick="doMatch()">开始匹配</button>
           <a id="reportLink" href="#" target="_blank" style="display:none"><button>查看 HTML 报告</button></a>
         </div>
@@ -222,6 +218,7 @@ tr:hover td{ background:#faf7f0; }
         <div class="row">
           <label>简历图路径</label>
           <input type="text" id="applyImage" style="flex:1" placeholder="留空 = 不发附件">
+          <span class="hint" style="margin:0">所有岗位共用这一张图</span>
         </div>
         <div class="row">
           <button onclick="doApply(false)">演练（不发送）</button>
@@ -494,11 +491,7 @@ async function doCrawl(){
 
 async function doMatch(){
   if (!STATE || !STATE.run) return toast('先有运行目录');
-  await api('/api/match', {
-    run: STATE.run,
-    top_n: parseInt($('#matchTopN').value||'30',10),
-    workers: parseInt($('#matchWorkers').value||'4',10)
-  }, true);
+  await api('/api/match', {run: STATE.run}, true);
 }
 
 async function doMaterials(){

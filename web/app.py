@@ -62,8 +62,6 @@ class CrawlReq(BaseModel):
 
 class MatchReq(BaseModel):
     run: str
-    top_n: int = 30
-    workers: int = 4
 
 
 class MaterialsReq(BaseModel):
@@ -163,12 +161,14 @@ def api_crawl(req: CrawlReq):
 
 @app.post('/api/match')
 def api_match(req: MatchReq):
+    """关键词匹配（quick）：纯规则 6 维打分，秒级完成，零 token 消耗。
+
+    深度模式（--match-mode deep）会逐岗调大模型，界面不再提供 —— 走纯关键词匹配。
+    """
     run_path = _run_path_or_400(req.run)
     cmd = [PY, os.path.join(SKILL_ROOT, 'scripts', 'pipeline.py'),
-           '--run-dir', run_path, '--from', 'match',
-           '--match-mode', 'deep', '--top-n', str(req.top_n),
-           '--workers', str(req.workers)]
-    tid = manager.start('深度匹配', cmd)
+           '--run-dir', run_path, '--from', 'match', '--match-mode', 'quick']
+    tid = manager.start('关键词匹配', cmd)
     return {'task': tid}
 
 

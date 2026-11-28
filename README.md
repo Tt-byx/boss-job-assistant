@@ -21,7 +21,7 @@ BOSS 直聘求职自动化：**爬岗位 → 读 JD → 结合简历打分 → �
 |---|---|
 | 简历解析 | `pipeline.py <简历> --to parse` |
 | 爬取岗位 | `boss_post_interactive.py -m custom …` |
-| 深度匹配 | `pipeline.py --from match --match-mode deep` |
+| 关键词匹配 | `pipeline.py --from match --match-mode quick` |
 | 招呼语 | `pipeline.py --from materials --force` |
 | 投递 | `deliver/apply.py` |
 
@@ -79,7 +79,7 @@ BOSS 直聘求职自动化：**爬岗位 → 读 JD → 结合简历打分 → �
 
 - Windows + Python 3.10+（开发验证于 3.13）
 - 本机已安装 **Edge** 或 Chrome
-- 一个 OpenAI 兼容的大模型端点（用于简历解析、深度匹配、招呼语生成）
+- 一个 OpenAI 兼容的大模型端点（用于简历解析、招呼语生成）
 
 ### 安装
 
@@ -239,6 +239,8 @@ python scripts/deliver/apply.py assets/<run> --yes --image "简历图.png" --kee
 ## 已知限制
 
 - Web 界面已有：五步流程、实时日志、演练/真投、历史 run 切换、匹配报告跳转
+- **Web 匹配固定走关键词模式**（`quick`，纯规则 6 维打分、零 token、秒级）；深度模式（逐岗调模型）只在命令行 `--match-mode deep`
+- **Web 投递所有岗位共用一张简历图**；每岗定制图（`render` 阶段）只在命令行
 - 尚未做：单条招呼语重生成 / 在线编辑、打包 exe、定时任务
 - 任务状态只在内存：服务重启后运行中的任务记录会丢（产物不受影响）
 - Boss 弹验证码时脚本会暂停，需手动到浏览器处理后任务才继续

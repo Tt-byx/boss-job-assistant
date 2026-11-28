@@ -148,10 +148,12 @@ def run_quick_mode(profile: ResumeProfile, output_dir: str) -> None:
     print("\n" + "=" * 60)
     print("  📊 分析完成！")
     print("=" * 60)
-    print(f"  Tier 1 (≥100 高匹配):    {len(tier1)} 个")
-    print(f"  Tier 2 (≥85 中等匹配):   {len(tier2)} 个")
-    print(f"  Tier 3 (≥70 低匹配):     {len(tier3)} 个")
-    print(f"  Tier 4 (<70 不匹配):     {len(tier4)} 个")
+    # 分层跟的是 application_category（分类驱动），不是分数阈值 —— 分数 55 也可能
+    # 落在「需优化」，早期文案写「Tier 2 ≥85」会让人误以为阈值失效，这里按分类说。
+    print(f"  符合要求（可投）:      {len(tier1)} 个")
+    print(f"  需优化（可投）:        {len(tier2)} 个")
+    print(f"  不可投递:              {len(tier3)} 个")
+    print(f"  低匹配（已丢弃）:      {len(tier4)} 个")
     print(f"\n  分类结果:")
     print(f"  ✅ 符合要求:    {len(classification.qualified)} 个")
     print(f"  ⚡ 需优化:      {len(classification.need_optimization)} 个")

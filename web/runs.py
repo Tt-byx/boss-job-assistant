@@ -87,6 +87,7 @@ def get_state(run_path: str) -> Dict:
     if isinstance(jobs, dict):
         jobs = jobs.get('jobs') or jobs.get('data') or []
     analysis = _load_json(os.path.join(state_dir, 'match_analysis.json')) or {}
+    scored = _load_json(os.path.join(state_dir, 'scored_jobs.json')) or {}
     log = _load_json(os.path.join(state_dir, 'apply_log.json')) or {}
 
     # 把匹配分析按 link 挂到岗位上，前端只用一份数据
@@ -95,6 +96,15 @@ def get_state(run_path: str) -> Dict:
             info = analysis.get(job.get('link') or '') or {}
             if isinstance(info, dict):
                 job['_analysis'] = info
+
+    # 关键词模式（quick）不写 match_analysis.json，评分在 scored_jobs.json 里。
+    # 按 link 建索引，供下面兜底取分 —— 否则界面上所有岗位都是 0 分。
+    scored_by_link = {}
+    if isinstance(scored, dict):
+        for tier in ('tier1', 'tier2', 'tier3', 'tier4'):
+            for item in scored.get(tier) or []:
+                if isinstance(item, dict) and item.get('link'):
+                    scored_by_link[item['link']] = item
 
     greetings = sorted(glob.glob(os.path.join(run_path, 'materials', 'greeting_*.txt')))
     applied_links = {(r.get('job') or {}).get('link')
@@ -111,16 +121,22 @@ def get_state(run_path: str) -> Dict:
             except OSError:
                 greet = ''
         analysis = job.get('_analysis') or {}
-        # 分数/判定只存在于 match_analysis.json（qualified_jobs.json 只含爬取字段）
-        score = analysis.get('match_score') or job.get('match_score') or 0
+        rule = scored_by_link.get(job.get('link') or '') or {}
+        # 分数/判定：深度模式写 match_analysis.json，关键词模式只有 scored_jobs.json
+        score = (analysis.get('match_score') or job.get('match_score')
+                 or rule.get('match_score') or 0)
         category = (analysis.get('application_category')
-                    or job.get('application_category') or '')
-        reasons = analysis.get('match_reasons') or []
+                    or job.get('application_category')
+                    or rule.get('application_category') or '')
+        reasons = analysis.get('match_reasons') or rule.get('match_reasons') or []
         if isinstance(reasons, str):
             reasons = [reasons]
-        reason = analysis.get('application_category_reason') or '；'.join(
-            str(r) for r in reasons[:3]) or (job.get('highlight') or '')
-        missing = analysis.get('missing_items') or job.get('missing_items') or []
+        reason = (analysis.get('application_category_reason')
+                  or rule.get('application_category_reason')
+                  or '；'.join(str(r) for r in reasons[:3])
+                  or (job.get('highlight') or ''))
+        missing = (analysis.get('missing_items') or job.get('missing_items')
+                   or rule.get('missing_skills') or [])
         if isinstance(missing, str):
             missing = [missing]
         job_rows.append({
@@ -131,7 +147,7 @@ def get_state(run_path: str) -> Dict:
             'salary': job.get('薪资') or '',
             'score': score,
             'category': category,
-            'difficulty': analysis.get('difficulty') or '',
+            'difficulty': analysis.get('difficulty') or rule.get('difficulty') or '',
             'reason': reason,
             'missing': missing,
             'greeting': greet,
