@@ -86,7 +86,9 @@ class TaskManager:
                 code = proc.wait()
                 with self._lock:
                     task.returncode = code
-                    task.status = 'done' if code == 0 else 'failed'
+                    # 用户点了停止就别再把状态改回 failed —— 取消是预期结果，不是故障
+                    if task.status != 'canceled':
+                        task.status = 'done' if code == 0 else 'failed'
                     task.finished_at = time.time()
             except Exception as exc:                      # noqa: BLE001
                 with self._lock:
@@ -105,6 +107,8 @@ class TaskManager:
             return task.snapshot(since)
 
     def cancel(self, task_id: str) -> bool:
+        """停止任务。只终止这个 Python 子进程，不杀浏览器 —— 浏览器是独立进程，
+        留着能让用户继续看页面，下一次脚本也能通过 9222 端口接管。"""
         with self._lock:
             proc = self._procs.get(task_id)
             task = self._tasks.get(task_id)
@@ -117,6 +121,7 @@ class TaskManager:
         with self._lock:
             task.status = 'canceled'
             task.finished_at = time.time()
+            task.logs.append('—— 用户手动停止（已爬到的数据保留在 assets/post_data）——')
         return True
 
     def running_tasks(self) -> List[Dict]:

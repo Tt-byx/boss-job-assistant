@@ -182,6 +182,12 @@ def _crawl_paginated(dp, url, file_path, count_limit, existing_links, run_seen=N
                 written, skipped, run_dups = process_job_list(
                     job_list, file_path, existing_links, csv_writer, run_seen
                 )
+                # 每页落盘一次：用户中途点「停止」时，已爬到的页已经写进 CSV，
+                # 只剩当前页缓冲区的零星几条会丢（默认 8KB 缓冲约十几条）。
+                try:
+                    f.flush()
+                except Exception:
+                    pass
                 total_written += written
                 total_skipped += skipped
                 total_run_dups += run_dups

@@ -276,6 +276,7 @@ tr:hover td{ background:#faf7f0; }
     <span class="status" id="logStatus"></span>
     <div class="spacer"></div>
     <button onclick="clearLog()">清空</button>
+    <button id="stopBtn" onclick="stopTask()" style="display:none;background:#d8342a;color:#fff;border-color:#7d1b15">停止任务</button>
     <button onclick="document.getElementById('logwrap').classList.remove('show')">收起</button>
   </div>
   <div id="logbody"></div>
@@ -328,6 +329,7 @@ function watchTask(taskId){
   $('#logbody').textContent = '';
   $('#logTitle').textContent = '任务启动中…';
   $('#logStatus').textContent = '';
+  $('#stopBtn').style.display = 'inline-block';
   if (POLL) clearInterval(POLL);
   POLL = setInterval(pollTask, 900);
   pollTask();
@@ -351,16 +353,28 @@ async function pollTask(){
     body.scrollTop = body.scrollHeight;
   }
   const st = $('#logStatus');
+  const stop = $('#stopBtn');
   if (t.status === 'running' || t.status === 'pending'){
     st.textContent = '运行中… ' + t.elapsed + 's'; st.className='status';
+    stop.style.display = 'inline-block';
   } else {
     clearInterval(POLL); POLL = null;
-    st.textContent = (t.status==='done' ? '完成 ' : '失败 ') + t.elapsed + 's';
-    st.className = 'status ' + (t.status==='done' ? 'ok':'err');
+    stop.style.display = 'none';
+    const label = t.status==='done' ? '完成 ' : (t.status==='canceled' ? '已停止 ' : '失败 ');
+    st.textContent = label + t.elapsed + 's';
+    if (t.status === 'canceled') st.textContent += '（已爬数据保留，可直接去③匹配）';
+    st.className = 'status ' + (t.status==='done' ? 'ok':(t.status==='canceled'?'':'err'));
     setTimeout(refresh, 600);
   }
 }
 function clearLog(){ $('#logbody').textContent=''; }
+
+async function stopTask(){
+  if (!CURRENT_TASK) return;
+  if (!confirm('确定停止当前任务？\n\n已爬到的岗位数据会保留在 assets/post_data，可以直接去③匹配使用。')) return;
+  await api('/api/tasks/'+CURRENT_TASK+'/cancel', true);
+  toast('已发送停止指令');
+}
 
 /* ---------- 状态 ---------- */
 async function refresh(showToast){
