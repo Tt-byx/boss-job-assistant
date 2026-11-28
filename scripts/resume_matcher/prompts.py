@@ -91,7 +91,11 @@ def get_greeting_prompt(
         experience_req=job.get('经验', '') or '',
         education_req=job.get('学历', '') or '',
         skills_tags=job.get('技能标签', '') or '',
-        jd=(job.get('岗位要求和职责', '') or '')[:1500],
+        # JD 整段原样喂给模型，用明确边界包住（见 greeting.st 的「岗位描述」段）。
+        # 之前的 1500 字截断会把「任职要求 / 加分项」切掉，模型于是看不到软性要求
+        # （兴趣、学习能力、逻辑思维），只写得出技术点。放到 8000 字，覆盖 Boss 上
+        # 绝大多数 JD 全篇。
+        jd=(job.get('岗位要求和职责', '') or '')[:8000],
         resume=resume or '（简历原文未提供）',
         match_reasons=match_reasons or '（无）',
         availability=availability or '',

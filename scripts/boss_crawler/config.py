@@ -138,10 +138,39 @@ ASSETS_DIR = os.path.join(_SKILL_ROOT, 'assets')
 # match/deliver」整条链路能走通的落点。
 COMPANY_OUTPUT_DIR = os.path.join(ASSETS_DIR, 'post_data', 'company')
 
-# ==================== Chrome 配置 ====================
+# ==================== 浏览器配置 ====================
+
+def _detect_browser_path():
+    """定位浏览器可执行文件：环境变量优先，其次按 Edge → Chrome 顺序探测。
+
+    用户偏好 Edge（默认浏览器），所以这里先找 Edge；想换回 Chrome 时设
+    BROWSER_PATH / CHROME_PATH 指到 chrome.exe 即可。
+    """
+    for name in ('BROWSER_PATH', 'CHROME_PATH'):
+        p = os.environ.get(name)
+        if p and os.path.isfile(p):
+            return p
+    roots = [
+        os.environ.get('ProgramFiles'),
+        os.environ.get('ProgramFiles(x86)'),
+        os.environ.get('LOCALAPPDATA'),
+    ]
+    # 先在所有安装根目录里找 Edge，全找完没有再找 Chrome
+    for exe, app_dir in ((r'msedge.exe', r'Microsoft\Edge\Application'),
+                         (r'chrome.exe', r'Google\Chrome\Application')):
+        for root in roots:
+            if not root:
+                continue
+            p = os.path.join(root, app_dir, exe)
+            if os.path.isfile(p):
+                return p
+    return None
+
 
 co = ChromiumOptions()
-# 不手动指定浏览器路径，让 DrissionPage 自动查找 Chrome
+_BROWSER_PATH = _detect_browser_path()
+if _BROWSER_PATH:
+    co.set_browser_path(_BROWSER_PATH)
 
 # 显式启用图片加载
 co.no_imgs(False)

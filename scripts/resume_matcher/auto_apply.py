@@ -698,6 +698,7 @@ def _auto_apply_jobs_impl(
     greetings: Optional[Dict[str, str]] = None,
     resume_file_path: Optional[Union[str, Dict[str, str]]] = None,
     output_dir: Optional[str] = None,
+    keep_open: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     自动投递简历到匹配岗位。
@@ -871,6 +872,16 @@ def _auto_apply_jobs_impl(
                     time.sleep(3)
                     _close_popup(dp)
 
+                # === 步骤 4.5：消息列表页兜底 —— 点开该岗位对应的会话 ===
+                # 新版 Boss 点「继续沟通」会跳 /web/geek/chat，必须再点中会话才能输入。
+                if '/web/geek/chat' in (dp.url or ''):
+                    print(f"  💬 消息列表页：定位该岗位会话...")
+                    if _open_chat_conversation(dp, job):
+                        print(f"  ✅ 已打开对应会话")
+                        time.sleep(1)
+                    else:
+                        print(f"  ⚠ 未能在消息列表找到会话")
+
                 # === 步骤 5：生成并输入招呼语 ===
                 greeting = _get_greeting(job, _profile, greetings)
                 result['greeting_used'] = greeting
@@ -926,7 +937,10 @@ def _auto_apply_jobs_impl(
                 time.sleep(wait)
 
     finally:
-        dp.quit()
+        if keep_open:
+            print("  🖥️ --keep-open：浏览器保持打开，可继续手动查看/操作")
+        else:
+            dp.quit()
 
     # === 保存投递记录 ===
     if output_dir is None:
@@ -934,15 +948,36 @@ def _auto_apply_jobs_impl(
     log_path = apply_log_path(output_dir)
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
 
-    applied_count = sum(1 for r in results if r['status'] == 'applied')
-    partial_count = sum(1 for r in results if r['status'] == 'partial')
-    failed_count = sum(1 for r in results if r['status'] in ('error', 'no_chat', 'no_button'))
-    skipped_count = sum(1 for r in results if r['status'] == 'skipped')
+    # 与已有日志合并（按 link 去重，新结果覆盖同 link 的旧记录）。
+    # 不合并的话每次投递都会冲掉历史 —— 而 apply.py 的「跳过已投」正是靠这份
+    # 日志判定，丢一次记录就会导致下次重复把同一条招呼语发给同一个 HR。
+    merged = {}
+    if os.path.exists(log_path):
+        try:
+            with open(log_path, 'r', encoding='utf-8') as f:
+                old = json.load(f)
+            for item in (old.get('results') or []):
+                key = ((item.get('job') or {}).get('link') or '').strip()
+                if key:
+                    merged[key] = item
+        except (ValueError, OSError):
+            pass
+    for item in results:
+        key = ((item.get('job') or {}).get('link') or '').strip()
+        if key:
+            merged[key] = item
+    all_results = list(merged.values())
+
+    applied_count = sum(1 for r in all_results if r.get('status') == 'applied')
+    partial_count = sum(1 for r in all_results if r.get('status') == 'partial')
+    failed_count = sum(1 for r in all_results
+                       if r.get('status') in ('error', 'no_chat', 'no_button'))
+    skipped_count = sum(1 for r in all_results if r.get('status') == 'skipped')
 
     log_data = {
         'applied_at': time.strftime('%Y-%m-%d %H:%M:%S'),
-        'total_attempts': len(jobs_to_apply),
-        'results': results,
+        'total_attempts': len(all_results),
+        'results': all_results,
         'summary': {
             'applied': applied_count,
             'partial': partial_count,
@@ -989,6 +1024,50 @@ def _find_element(dp: WebPage, selectors: List[str], timeout: float = 2.0):
         except Exception:
             continue
     return None
+
+
+def _open_chat_conversation(dp: WebPage, job: Dict[str, Any]) -> bool:
+    """在 /web/geek/chat 消息列表页点开该岗位对应的会话。
+
+    为什么需要这一步：点击「立即沟通 / 继续沟通」后，Boss 新版会跳转到消息列表页
+    （/web/geek/chat），而不是直接打开该岗位的聊天窗口。此时 `#chat-input` 虽然在
+    DOM 里（聊天区容器已渲染），但没有选中任何会话，输入必然落到 0 字 —— 这正是
+    apply 报 `no_chat 招呼语无法输入聊天框` 的根因（2026-11-28 实测确认）。
+
+    匹配顺序：HR 姓名 → 公司名 → 列表第一条。只点开会话，不发送任何内容。
+    """
+    if '/web/geek/chat' not in (dp.url or ''):
+        return False
+
+    # 会话列表是异步渲染的，等它出现
+    items = []
+    for _ in range(12):
+        items = dp.eles('css:.friend-content', timeout=1)
+        if items:
+            break
+        time.sleep(0.5)
+    if not items:
+        return False
+
+    hr_name = (job.get('HR姓名') or '').strip()
+    company = (job.get('公司') or job.get('HR公司') or '').strip()
+
+    target = None
+    for key in (hr_name, company):
+        if not key:
+            continue
+        for el in items:
+            if key in (el.text or ''):
+                target = el
+                break
+        if target:
+            break
+    if target is None:
+        target = items[0]
+
+    target.click()
+    time.sleep(2)
+    return True
 
 
 def _close_popup(dp: WebPage) -> bool:
@@ -1052,23 +1131,46 @@ def _greeting_probe(greeting: str, length: int = 14) -> str:
 
 
 def _read_chat_record(dp: WebPage) -> str:
-    """读取当前聊天记录的纯文本。注意：图片消息在 innerText 中不可见。"""
+    """读取当前聊天记录的纯文本。注意：图片消息在文本中不可见。
+
+    `.chat-record` 是 BOSS 聊天记录区的真实容器（2026-11-28 实测，内含 ul.im-list）；
+    这里精确取它并用 textContent —— innerText 在面板不可见时返回空串，会让发送校验
+    永远失败、进而触发「回车没成功再点按钮」的重复发送。
+    """
     try:
         return dp.run_js("""
-            const m = document.querySelector(
-                '[class*="chat-message-list"], [class*="message-list"], .chat-record');
-            return m ? m.innerText : '';
+            const m = document.querySelector('.chat-record')
+                  || document.querySelector('.chat-message');
+            if (!m) return '';
+            return m.textContent || '';
         """) or ''
     except Exception:
         return ''
 
 
 def _read_chat_input(dp: WebPage) -> str:
-    """回读聊天输入框的当前内容，用于确认文字真的落进了框架 state"""
+    """回读聊天输入框的当前内容，用于确认文字真的落进了框架 state。
+
+    用 textContent 而不是 innerText：BOSS 的 #chat-input 在某些窗口尺寸/面板状态下
+    不可见（innerText 依赖布局渲染，对不可见元素返回空串），于是文字明明已经输进去、
+    innerHTML 也看得到，回读却永远是 0 字 —— 2026-11-28 实测确认，这是 apply 反复报
+    `no_chat 招呼语无法输入聊天框` 的直接原因。
+    """
     try:
         return dp.run_js("""
-            const el = document.querySelector('#chat-input, [contenteditable="true"], textarea');
-            return el ? (el.innerText || el.value || '') : '';
+            // 必须先精确取 #chat-input：把逗号选择器写在一起时，querySelector 按
+            // **文档顺序**返回第一个命中任一选择器的元素，页面上更早出现的其它
+            // contenteditable（搜索框/隐藏编辑器）会抢先，导致回读永远读到 0 字。
+            // 这是 2026-11-28 实测确认的根因。
+            const el = document.querySelector('#chat-input');
+            if (el) {
+                const t = el.textContent || el.value || '';
+                if (t) return t;
+            }
+            const alt = document.querySelector('[contenteditable="true"]');
+            if (alt) return alt.textContent || alt.value || '';
+            const ta = document.querySelector('textarea');
+            return ta ? (ta.value || '') : '';
         """) or ''
     except Exception:
         return ''
@@ -1151,7 +1253,15 @@ def _input_greeting(dp: WebPage, greeting: str) -> bool:
         if probe and probe in typed:
             print(f"  ✓ 输入框已确认落地 {len(typed)} 字 ({selector})")
             return True
-        print(f"  ⚠ {selector} 输入未落地（实际 {len(typed)} 字），换下一个选择器")
+        # 失败时带出真实 DOM 状态，否则只看到「0 字」无从判断是没输进去还是没读回来
+        try:
+            _dbg = dp.run_js(
+                "const e=document.querySelector('#chat-input');"
+                "return e ? (e.innerHTML||'').slice(0,80) : 'no-element'")
+        except Exception as _e:
+            _dbg = 'run_js-error:%s' % _e
+        print(f"  ⚠ {selector} 输入未落地（实际 {len(typed)} 字, url={dp.url}, "
+              f"innerHTML={_dbg!r}），换下一个选择器")
 
     return False
 

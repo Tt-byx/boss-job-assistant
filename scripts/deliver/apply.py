@@ -317,6 +317,29 @@ def print_company_menu(jobs, groups):
     print('\n  两个参数可以一起用（取交集），再加 --max N 限制总条数。')
 
 
+def _applied_links(run_dir):
+    """apply_log.json 里已投递成功（status=applied）的岗位 link 集合。
+
+    只认 applied：partial（进了输入框没发出去）、no_chat、error 都算没成功，
+    重跑应当再试一次。
+    """
+    path = apply_log_path(run_dir)
+    if not os.path.exists(path):
+        return set()
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            log = json.load(f)
+    except (ValueError, OSError):
+        return set()
+    links = set()
+    for item in (log.get('results') or []):
+        if item.get('status') == 'applied':
+            link = ((item.get('job') or {}).get('link') or '').strip()
+            if link:
+                links.add(link)
+    return links
+
+
 def build_plan(run_dir, jobs, indexes, person, want_image, shared_image,
                greeting_override=None):
     """每个岗位的投递计划。返回 (plan, blockers, warnings)。
@@ -432,6 +455,10 @@ def main():
                     help='跳过 verify_image.py 体检（不建议：空白图发出去比不发更糟）')
     ap.add_argument('--headless', action='store_true',
                     help='无头模式（首次需要扫码登录时别用）')
+    ap.add_argument('--keep-open', action='store_true',
+                    help='投递结束后不关闭浏览器，留着看现场/手动接手')
+    ap.add_argument('--resend', action='store_true',
+                    help='允许重投 apply_log.json 里已成功的岗位（默认跳过）')
     args = ap.parse_args()
 
     run_dir = os.path.abspath(args.run_dir)
@@ -530,6 +557,20 @@ def main():
         print('❌ 没有选中任何岗位')
         return 1
 
+    # ── 跳过已投递成功的岗位（apply_log.json 里 status=applied 的 link）──
+    # 不做这层，重跑就会把同一条招呼语再发一遍 —— 消息撤不回，重复打扰 HR 很伤。
+    applied_links = _applied_links(run_dir)
+    if applied_links and not args.resend:
+        done_idx = [i for i in indexes
+                    if (jobs[i - 1].get('link') or '') in applied_links]
+        if done_idx:
+            print('\n  ⏭ 已投递过、本次跳过：%s'
+                  % ' '.join('#%d' % i for i in done_idx))
+            indexes = [i for i in indexes if i not in done_idx]
+        if not indexes:
+            print('  选中的岗位都已投过。确认要重投请加 --resend')
+            return 0
+
     if groups is not None and not args.company:
         print_company_menu(jobs, groups)
 
@@ -612,6 +653,7 @@ def main():
             greetings=greetings,
             resume_file_path=images or None,
             output_dir=run_dir,
+            keep_open=args.keep_open,
         )
     except KeyboardInterrupt:
         print('\n⚠ 已中断。已投出的岗位不会撤回；日志见 %s'

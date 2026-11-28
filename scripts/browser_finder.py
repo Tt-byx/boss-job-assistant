@@ -18,8 +18,8 @@ from pathlib import Path
 # 调用方可注入的「显式指定」环境变量，优先级仅低于 call 参数里的 explicit
 ENV_VAR_NAMES = ('CHROME_PATH', 'BROWSER_PATH')
 
-# shutil 探测/path 拼名用的可执行名
-_PROCESS_NAMES = ('chrome', 'msedge', 'chromium')
+# shutil 探测/path 拼名用的可执行名（Edge 优先：用户默认浏览器是 Edge）
+_PROCESS_NAMES = ('msedge', 'chrome', 'chromium')
 
 
 def _is_exe(p: str | None) -> bool:
@@ -48,7 +48,7 @@ def _from_registry() -> str | None:
         import winreg
     except ImportError:
         return None
-    for app in ('chrome.exe', 'msedge.exe'):
+    for app in ('msedge.exe', 'chrome.exe'):
         for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
             key = rf'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{app}'
             try:
@@ -71,8 +71,8 @@ def _from_composed() -> str | None:
     for root in roots:
         if not root:
             continue
-        for app_dir in ('Google\\Chrome\\Application', 'Microsoft\\Edge\\Application'):
-            exe = 'chrome.exe' if 'Chrome' in app_dir else 'msedge.exe'
+        for app_dir in ('Microsoft\\Edge\\Application', 'Google\\Chrome\\Application'):
+            exe = 'msedge.exe' if 'Edge' in app_dir else 'chrome.exe'
             p = os.path.join(root, app_dir, exe)
             if _is_exe(p):
                 return p
@@ -87,7 +87,7 @@ def find_chrome_browser(explicit: str | None = None) -> str | None:
     """
     if _is_exe(explicit):
         return explicit
-    for probe in (_from_env, _from_path, _from_registry, _from_composed):
+    for probe in (_from_env, _from_registry, _from_path, _from_composed):
         got = probe()
         if got:
             return got
