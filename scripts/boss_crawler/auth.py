@@ -259,7 +259,7 @@ def _wait_for_manual_login(dp):
     return False
 
 
-def ensure_login():
+def ensure_login(keep_open=False):
     """独立登录命令：确保 BOSS 直聘处于登录态，并把会话持久化下来。
 
     单次检测，不轮询。命令行路径下未登录时会停下来等人按回车（回车 → 复检一次），
@@ -267,8 +267,12 @@ def ensure_login():
     用户、再重跑本命令。判据见 _is_interactive()。
 
     登录状态存在 assets/chrome_user_data（Chrome 用户数据目录）里，是**浏览器正常关闭
-    时写盘**的 —— 所以这里确认成功后要 dp.quit()。直接叉掉终端或杀进程有可能让这一次
+    时写盘**的 —— 所以默认成功后要 dp.quit()。直接叉掉终端或杀进程有可能让这一次
     的 cookie 没落盘，下次爬取又得重新扫码。
+
+    keep_open=True 时不关浏览器（Web 界面「登录 Boss」用）：用户要求能一直看到浏览器，
+    后续投递也在同一个窗口里进行。代价是这次会话要等用户自己关窗口才落盘 —— 界面上
+    会提示「别直接杀进程」。
 
     Returns:
         bool: True 已登录（会话已保存），False 未登录
@@ -287,7 +291,11 @@ def ensure_login():
         if check_login_status(dp):
             print("\n[LOGIN_OK] 检测到已登录。")
             print("[LOGIN_OK] 登录状态已持久化保存（assets/chrome_user_data）")
-            dp.quit()
+            if keep_open:
+                print("[LOGIN_OK] 浏览器保持打开（keep-open），后续投递会复用这个窗口。")
+                print("           看完后请手动关掉浏览器窗口，登录态才会落盘。")
+            else:
+                dp.quit()
             _print_next_steps()
             return True
 
@@ -316,10 +324,14 @@ def ensure_login():
             return False
 
         print("\n[LOGIN_OK] 复检通过，已登录。")
-        # 正常关闭浏览器把 cookie 落盘到 assets/chrome_user_data，后续爬取直接复用
-        dp.quit()
-        print("[LOGIN_OK] 登录状态已写入 assets/chrome_user_data，"
-              "以后爬取不用再扫码（除非 BOSS 那边把会话踢掉）。")
+        if keep_open:
+            print("[LOGIN_OK] 浏览器保持打开（keep-open），后续投递会复用这个窗口。")
+            print("           看完后请手动关掉浏览器窗口，登录态才会落盘。")
+        else:
+            # 正常关闭浏览器把 cookie 落盘到 assets/chrome_user_data，后续爬取直接复用
+            dp.quit()
+            print("[LOGIN_OK] 登录状态已写入 assets/chrome_user_data，"
+                  "以后爬取不用再扫码（除非 BOSS 那边把会话踢掉）。")
         _print_next_steps()
         return True
 

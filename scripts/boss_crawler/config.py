@@ -180,6 +180,12 @@ USER_DATA_DIR = os.path.join(ASSETS_DIR, 'chrome_user_data')
 os.makedirs(USER_DATA_DIR, exist_ok=True)
 co.set_argument('--user-data-dir', USER_DATA_DIR)
 
+# 固定调试端口：登录窗口常驻后，后续爬取/投递会**接管同一个浏览器窗口**，
+# 而不是因为 user-data-dir 被占用而启动失败（Chrome 同一 profile 只允许一个实例）。
+# 这也是「登录后能一直看到投递过程」的前提 —— 每步都新开窗口就看不到连贯流程。
+# 9222 是 DrissionPage 的惯用端口；showcv 用 9333，避免互相接管。
+co.set_local_port(9222)
+
 # 隐藏自动化标识，避免网站限制
 co.set_argument('--disable-blink-features=AutomationControlled')
 

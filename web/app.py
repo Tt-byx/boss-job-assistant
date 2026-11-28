@@ -137,7 +137,7 @@ async def api_parse(req: ParseReq):
 @app.post('/api/login')
 def api_login():
     cmd = [PY, os.path.join(SKILL_ROOT, 'scripts', 'stages',
-                            'boss_post_interactive.py'), '--ensure-login']
+                            'boss_post_interactive.py'), '--ensure-login', '--keep-open']
     tid = manager.start('Boss 登录', cmd)
     return {'task': tid}
 

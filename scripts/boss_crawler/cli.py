@@ -53,6 +53,8 @@ def parse_args():
     parser.add_argument('--ensure-login', action='store_true',
                         help='打开浏览器并确保登录 BOSS 直聘。自动检测登录状态（无需按回车），'
                              '登录状态持久化保存，后续爬取无需重复登录')
+    parser.add_argument('--keep-open', action='store_true',
+                        help='配合 --ensure-login：登录成功后不关闭浏览器，保持窗口供观察')
     parser.add_argument('--list-positions', action='store_true',
                         help='列出所有可用岗位名称后退出')
     parser.add_argument('--list-cities', action='store_true',

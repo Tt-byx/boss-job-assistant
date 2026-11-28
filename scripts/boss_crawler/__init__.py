@@ -161,7 +161,7 @@ def main():
         return
 
     if args.ensure_login:
-        ok = ensure_login()
+        ok = ensure_login(keep_open=getattr(args, 'keep_open', False))
         # 退出码只在命令行路径（人在键盘前）上反映登录结果：没登上就是 1，脚本里
         # `&&` 串起来才不会带着未登录状态往下跑。skill 路径靠 stdout 里的
         # [LOGIN_NEEDED] 标记决定下一步，在那儿返回非零只会被读成「脚本坏了」。
