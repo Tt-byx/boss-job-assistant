@@ -1,0 +1,19 @@
+#!/bin/sh
+# 提交前自动跑脱敏检查，命中密钥/个人信息就拦下。
+#
+# 一次性安装（每个克隆只需跑一次）：
+#   git config core.hooksPath .githooks
+#
+# 确认为误报时可绕过：git commit --no-verify
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+python scripts/release_check.py --staged
+status=$?
+if [ $status -ne 0 ]; then
+    echo ""
+    echo "提交被拦下：暂存区里有敏感内容，见上面的清单。"
+    echo "处理完重新 git add 再提交；确认是误报可用 git commit --no-verify 绕过。"
+    exit 1
+fi
+exit 0

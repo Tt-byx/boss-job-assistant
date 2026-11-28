@@ -4,14 +4,15 @@
 
 窗口停留 duration 秒后自动关闭；登录态写入 assets/chrome_user_data。
 """
-import sys, time, argparse
+import os, sys, time, argparse
 
 argparse_parser = argparse.ArgumentParser()
 argparse_parser.add_argument('--minutes', type=float, default=10)
 args = argparse_parser.parse_args()
 
-SKILL_ROOT = r'C:\Users\<user>\Desktop\boss\boss-crawler-skill'
-sys.path.insert(0, SKILL_ROOT + r'\scripts')
+# 从本文件位置反推项目根，避免把开发机的绝对路径写进仓库。
+SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(SKILL_ROOT, 'scripts'))
 
 from boss_crawler.config import co
 from DrissionPage import WebPage

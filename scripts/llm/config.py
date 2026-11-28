@@ -21,6 +21,8 @@ from urllib.parse import urlparse
 _SKILL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CONFIG_PATH = os.path.join(_SKILL_ROOT, 'assets', 'llm_config.json')
 EXAMPLE_PATH = os.path.join(_SKILL_ROOT, 'assets', 'llm_config.example.json')
+ENV_PATH = os.path.join(_SKILL_ROOT, '.env')
+ENV_EXAMPLE_PATH = os.path.join(_SKILL_ROOT, '.env.example')
 
 # 环境变量：先认 LLM_* ，再回落到 OPENAI_* 与 ANTHROPIC_* 。
 # 认 OPENAI_*/ANTHROPIC_* 是因为使用者大概率已经为别的工具设过它们（Claude Code 就用
@@ -95,6 +97,56 @@ def mask_key(key: str) -> str:
     if len(key) <= 8:
         return key[:2] + '***'
     return '%s...%s' % (key[:3], key[-4:])
+
+
+def _parse_dotenv(path: str) -> Dict[str, str]:
+    """解析一个 .env 文件。宽松解析，坏行跳过而不是整体报错。
+
+    支持：`KEY=VALUE`、`# 注释`、空行、`export KEY=VALUE`、成对单/双引号。
+    不支持的（多行值、变量展开、命令替换）一律按字面量处理 —— 这里不是 shell，
+    配置文件就该是静态的。
+    """
+    if not os.path.exists(path):
+        return {}
+    out: Dict[str, str] = {}
+    try:
+        with open(path, 'r', encoding='utf-8-sig') as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith('#') or '=' not in line:
+                    continue
+                key, _, val = line.partition('=')
+                key = key.strip()
+                if key.startswith('export '):
+                    key = key[len('export '):].strip()
+                if not key:
+                    continue
+                val = val.strip()
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                    val = val[1:-1]
+                out[key] = val
+    except OSError:
+        # 读不了就当没配。配置文件缺失不该让整条流水线崩掉 —— 后面还有默认值和报错。
+        return {}
+    return out
+
+
+def _load_dotenv() -> Dict[str, str]:
+    """按 APP_ENV 选文件：`.env.<APP_ENV>` 优先，没有再回落 `.env`。
+
+    对应前端项目里 `.env.development` / `.env.production` 的习惯，只是这里
+    没有构建步骤，选择在运行时做。`APP_ENV` 本身也可以写在 `.env` 里，但那样
+    只能影响「下一层」，所以更推荐用系统环境变量设。
+    """
+    app_env = (os.environ.get('APP_ENV') or os.environ.get('ENV') or '').strip().lower()
+    cands = []
+    if app_env:
+        cands.append(os.path.join(_SKILL_ROOT, '.env.%s' % app_env))
+    cands.append(ENV_PATH)
+    for path in cands:
+        if os.path.exists(path):
+            return _parse_dotenv(path)
+    return {}
 
 
 def _detect_protocol(base_url: str) -> str:
@@ -206,7 +258,15 @@ def resolve(stage: Optional[str] = None, config_path: Optional[str] = None,
     优先级（后者盖前者）：内置默认 → 文件顶层 → 文件 stages.<stage> → 环境变量 → overrides。
     """
     if env is None:
-        env = os.environ
+        # 正常路径：.env 打底，真实环境变量覆盖它。
+        # 显式传入 env（测试用）时不读 .env，保证测试不依赖开发机的本地文件。
+        dotenv = _load_dotenv()
+        env = dict(dotenv)
+        env.update({k: v for k, v in os.environ.items() if v is not None})
+        _env_origin = {k: 'dotenv' for k in dotenv}
+        _env_origin.update({k: 'env' for k in os.environ})
+    else:
+        _env_origin = {k: 'env' for k in env}
     if config_path is None:
         config_path = CONFIG_PATH
     warn = warnings_out if warnings_out is not None else []
@@ -238,7 +298,7 @@ def resolve(stage: Optional[str] = None, config_path: Optional[str] = None,
             except (TypeError, ValueError):
                 warn.append('环境变量 %s 的值 %r 类型不对，已忽略' % (name, raw))
                 break
-            source[key] = 'env:%s' % name
+            source[key] = '%s:%s' % (_env_origin.get(name, 'env'), name)
             break
 
     # ── 第 4 层：CLI 覆盖 ──
@@ -297,8 +357,10 @@ def describe(cfg: LLMConfig) -> str:
 
 def _missing_key_message() -> str:
     return (
-        '缺少 api_key（或 base_url）。三种配法任选一种：\n'
-        '  1) 配置文件（推荐，可长期复用）：\n'
+        '缺少 api_key（或 base_url）。四种配法任选一种：\n'
+        '  0) 环境变量文件（最省事，且不会进仓库）：\n'
+        '       复制 %s 为 .env，填 LLM_BASE_URL / LLM_API_KEY / LLM_MODEL\n'
+        '  1) 配置文件（可长期复用）：\n'
         '       复制 %s\n'
         '       为        %s\n'
         '       填入 base_url / api_key / model\n'
@@ -311,6 +373,7 @@ def _missing_key_message() -> str:
         '  3) 命令行：--api-key sk-... --base-url https://... --model xxx --protocol anthropic\n'
         '        （默认即 anthropic；仅 openai 兼容端点才需显式 --protocol openai）\n'
         '配好后用 `python scripts/utils/llm_check.py` 验证连通。'
-        % (os.path.relpath(EXAMPLE_PATH, _SKILL_ROOT),
+        % (os.path.relpath(ENV_EXAMPLE_PATH, _SKILL_ROOT),
+           os.path.relpath(EXAMPLE_PATH, _SKILL_ROOT),
            os.path.relpath(CONFIG_PATH, _SKILL_ROOT))
     )

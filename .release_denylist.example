@@ -1,0 +1,14 @@
+# 自定义敏感词表 —— 每行一个词，命中的文件会被 release_check.py 拦下。
+#
+# 用法：
+#   1. 复制本文件为 .release_denylist
+#        cp .release_denylist.example .release_denylist
+#   2. 把下面示例换成你自己的真实姓名、学校全称、公司名、常用昵称等
+#
+# .release_denylist 已被 .gitignore 排除，不会进仓库。
+# 注意：这里写进去的词本身是敏感的，别把真名直接写在本模板里。
+
+# 示例（把 xxx 换成真实内容，或整行删掉）：
+# 张三
+# 某某大学
+# 某某公司
