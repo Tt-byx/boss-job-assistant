@@ -245,6 +245,7 @@ python scripts/deliver/apply.py assets/<run> --yes --image-backend 后端.png --
 - **Web 匹配固定走关键词模式**（`quick`，纯规则 6 维打分、零 token、秒级）；深度模式（逐岗调模型）只在命令行 `--match-mode deep`
 - **Web 投递支持两版简历图**（后端版 / AI 版），按岗位职位自动二选一；每岗定制图（`render` 阶段）只在命令行
 - **招呼语可变项可在 Web 端设置**：字数范围、语气、额外强调；写进 `state/greeting_options.json`
+- **岗位数据按爬取批次隔离**：每次爬取写 `assets/post_data/{custom,company}/<时间戳>/`，匹配只读最新批次，中途停止的批次也能直接拿去匹配
 - 尚未做：单条招呼语重生成 / 在线编辑、打包 exe、定时任务
 - 任务状态只在内存：服务重启后运行中的任务记录会丢（产物不受影响）
 - Boss 弹验证码时脚本会暂停，需手动到浏览器处理后任务才继续

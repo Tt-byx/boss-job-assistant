@@ -578,6 +578,12 @@ def execute_crawl_iteration(dp, positions, cities, is_custom, count_limit,
     total_stats = {'total': 0, 'written': 0, 'skipped': 0, 'run_dups': 0}
     detail_existing_links = set()
 
+    # 每次爬取一个独立批次目录（时间戳）。中途停止时已写的 CSV 留在这一批里，
+    # 下一次爬取另开目录 —— 匹配只读最新批次，历史数据不会混进来。
+    batch_stamp = time.strftime('%Y-%m-%d_%H-%M-%S')
+    print('\n本批数据目录: assets/post_data/%s/%s'
+          % ('company' if is_company else 'custom', batch_stamp))
+
     # 整轮运行共享一个 link 集合。没有它时，每个关键词只认自己那个 CSV 里的 link，
     # 于是同义关键词把同一批岗位重复爬、重复写、下游再重复解析一遍
     # （实测太原 5 个关键词写出 117 行，只有 53 个唯一 link）。
@@ -592,7 +598,7 @@ def execute_crawl_iteration(dp, positions, cities, is_custom, count_limit,
 
             if is_company:
                 from .company import crawl_company, company_output_path
-                file_path = company_output_path(pos_name, city_name)
+                file_path = company_output_path(pos_name, city_name, batch_stamp)
                 existing_links = load_existing_links(file_path)
                 more = crawl_company(dp, pos_name, city_name, city_code,
                                      count_limit, with_detail, detail_existing_links)
@@ -604,7 +610,8 @@ def execute_crawl_iteration(dp, positions, cities, is_custom, count_limit,
                 continue
 
             if is_custom:
-                file_path = os.path.join(ASSETS_DIR, 'post_data', 'custom', f"{pos_name}_{city_name}.csv")
+                file_path = os.path.join(ASSETS_DIR, 'post_data', 'custom', batch_stamp,
+                                         f"{pos_name}_{city_name}.csv")
             else:
                 file_path = f"{pos_path}_{city_name}.csv"
 

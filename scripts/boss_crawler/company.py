@@ -36,14 +36,16 @@ from .crawler import _crawl_paginated
 from .data_loader import init_csv_file, load_existing_links
 
 
-def company_output_path(company, city):
-    """公司模式的落盘路径：assets/post_data/company/{公司}_{城市}.csv。
+def company_output_path(company, city, batch=None):
+    """公司模式的落盘路径：assets/post_data/company/[<批次>/]{公司}_{城市}.csv。
 
+    batch 是本次爬取的时间戳目录名；给了就落到该批次下，不同批次互不覆盖。
     公司/城市名清掉 Windows 文件系统非法字符，避免直接抛 OSError。
     全国模式的 city 传入 '全国'，占位符文件名；行内城市列仍取各岗实际 cityName。
     """
     safe = lambda s: re.sub(r'[\\/:*?"<>|]', '_', s.strip())
-    return os.path.join(COMPANY_OUTPUT_DIR, '%s_%s.csv' % (safe(company), safe(city)))
+    base = os.path.join(COMPANY_OUTPUT_DIR, batch) if batch else COMPANY_OUTPUT_DIR
+    return os.path.join(base, '%s_%s.csv' % (safe(company), safe(city)))
 
 
 def crawl_company_jobs(dp, company, city_code, file_path, count_limit, existing_links,

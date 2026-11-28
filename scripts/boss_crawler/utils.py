@@ -162,10 +162,10 @@ def detect_encoding(file_path):
 
 
 def ensure_output_dir(path):
-    """确保输出目录存在"""
+    """确保输出目录存在。exist_ok=True：同一批次目录会被多个 CSV 反复用到。"""
     dir_path = os.path.dirname(path)
     if dir_path and not os.path.exists(dir_path):
-        os.makedirs(dir_path)
+        os.makedirs(dir_path, exist_ok=True)
 
 
 # ==================== 菜单辅助 ====================

@@ -6,6 +6,7 @@
 
 import csv
 import os
+import re
 from typing import List, Dict, Any
 
 from .config import ENCODING, OUTPUT_DIR
@@ -70,14 +71,64 @@ def load_job_data(csv_paths: List[str]) -> List[Dict[str, Any]]:
     return result
 
 
+_BATCH_RE = re.compile(r'^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$')
+
+
+def _latest_batch_dir(root: str):
+    """root 下形如 `2026-11-28_22-47-51` 的批次子目录，取最新的一个；没有返回 None。
+
+    目录名是时间戳，字典序即时间序，不用 stat（复制/解压会改 mtime）。
+    """
+    if not os.path.isdir(root):
+        return None
+    dirs = [d for d in os.listdir(root)
+            if os.path.isdir(os.path.join(root, d)) and _BATCH_RE.match(d)]
+    return os.path.join(root, max(dirs)) if dirs else None
+
+
 def list_available_job_files() -> List[Dict[str, Any]]:
-    """列出可用的岗位数据文件"""
-    print("\n正在扫描岗位数据文件...")
+    """列出**最新一批**岗位数据文件。
+
+    每次爬取写一个 `assets/post_data/{custom,company}/<时间戳>/` 目录，匹配只读
+    各模式最新的那一批 —— 不会把上一轮甚至几个月前的数据混进来。中途停止的批次
+    同样留在目录里，可以直接拿去匹配。
+
+    兼容旧结构：没有时间戳子目录时（历史数据、或 list 模式的平铺 CSV），退回
+    原来的全目录扫描。
+    """
+    print("\n正在扫描岗位数据文件（只取最新批次）...")
 
     job_files = []
-
-    # 扫描 post_data 目录（位于 assets/ 下）
     post_data_dir = os.path.join(OUTPUT_DIR, 'post_data')
+
+    for mode in ('custom', 'company'):
+        root = os.path.join(post_data_dir, mode)
+        batch = _latest_batch_dir(root)
+        scan_dir = batch or root
+        if not os.path.isdir(scan_dir):
+            continue
+        for file in sorted(os.listdir(scan_dir)):
+            if not file.endswith('.csv') or '_details' in file:
+                continue
+            file_path = os.path.join(scan_dir, file)
+            try:
+                with open(file_path, 'r', encoding=ENCODING) as f:
+                    count = sum(1 for _ in csv.DictReader(f))
+            except Exception:
+                continue
+            job_files.append({
+                'path': file_path,
+                'name': file,
+                'count': count,
+                'batch': os.path.basename(scan_dir) if batch else '旧数据',
+            })
+
+    if job_files:
+        batches = sorted({f['batch'] for f in job_files})
+        print('  批次: %s' % '、'.join(batches))
+        return job_files
+
+    # 兜底：list 模式的 CSV 直接放在 post_data/<分类>/<子类>/ 下，没有批次概念
     if os.path.exists(post_data_dir):
         for root, _, files in os.walk(post_data_dir):
             for file in files:
@@ -89,7 +140,8 @@ def list_available_job_files() -> List[Dict[str, Any]]:
                         job_files.append({
                             'path': file_path,
                             'name': file,
-                            'count': count
+                            'count': count,
+                            'batch': '旧数据',
                         })
                     except Exception:
                         pass
