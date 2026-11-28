@@ -1,17 +1,32 @@
 @echo off
 chcp 65001 >nul
-title BOSS 求职助手
+title BOSS Job Assistant
 cd /d "%~dp0"
 
-echo ================================================
-echo   BOSS 求职助手
-echo   - 启动后会自动打开浏览器 http://127.0.0.1:8765
-echo   - 关闭这个窗口 = 停止服务
-echo ================================================
+echo ==================================================
+echo   BOSS Job Assistant
+echo   Web UI : http://127.0.0.1:8765
+echo   Close this window to stop the service.
+echo ==================================================
 echo.
 
 python web\app.py --port 8765 --open
+set EXITCODE=%errorlevel%
 
 echo.
-echo 服务已停止。按任意键关闭窗口。
+if not "%EXITCODE%"=="0" goto failed
+echo   Service stopped.
+goto end
+
+:failed
+echo   [ERROR] python exited with code %EXITCODE%
+echo.
+echo   Run it manually to see the real error:
+echo     cd /d "%CD%"
+echo     python web\app.py --port 8765
+echo.
+
+:end
+echo.
+echo   Press any key to close this window.
 pause >nul
